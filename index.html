@@ -147,7 +147,7 @@ function vLogin(){return `<div class="lg"><img src="${LOGO}" alt="Thrifenna"><h1
 <div class="seg"><button class="${S.lr==='o'?'on':''}" data-a="lr" data-i="o">মালিক</button><button class="${S.lr==='s'?'on':''}" data-a="lr" data-i="s">কর্মচারী</button></div>
 ${S.lr==='s'?`<select class="in" id="eid">${D.emps.map(m=>`<option value="${m.id}">${E(m.name)}</option>`).join('')}</select>`:''}<input class="in pin" id="pin" type="password" inputmode="numeric" placeholder="পিন">
 <button class="btn" data-a="login">প্রবেশ করুন</button>
-<button class="mini" data-a="syc" style="margin-top:12px">${SY?'🟢 সিঙ্ক চালু':'🔗 সিঙ্ক কোড বসান'}</button><small>প্রথমবারের পিন: মালিক ১২৩৪, কর্মচারী ০০০০। সেটিং থেকে বদলে নিন।</small></div>`}
+<button class="mini" data-a="syc" style="margin-top:12px">${SY?'🟢 সিঙ্ক চালু':'🔗 সিঙ্ক কোড বসান'}</button><small>Created BY M.A.Robin </small></div>`}
 
 function vHome(){const c=calc('today'),low=D.prods.filter(p=>p.qty<=(p.low??3));
 return `<h2 class="hi">আজকের সারসংক্ষেপ</h2><div class="stats">
