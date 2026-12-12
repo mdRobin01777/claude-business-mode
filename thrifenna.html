@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Thrifenna Business Manager</title>
-<meta name="claude:search" content="Thrifenna হেনা, ফেব্রিক ও বুটিকের জন্য বাংলা বিজনেস ম্যানেজার অ্যাপ। জিন্স, কার্ডিগান, শার্টের মতো ক্যাটেগরি অনুযায়ী স্টক, খুচরা, পাইকারি, অনলাইন ও অফলাইন বিক্রি, ক্রয়, সাপ্লায়ার, গ্রাহক, বাকি, উইথড্র, মাসওয়ারি রিপোর্ট, খরচ, ক্ষতি, ইনভেস্ট ও লাভের হিসাব। মালিক ও কর্মচারীর আলাদা পিন। মেরুন ও সোনালি রঙের POS ও ইনভেন্টরি অ্যাপ।">
+<meta name="claude:search" content="Thrifenna হেনা, ফেব্রিক ও বুটিকের জন্য বাংলা বিজনেস ম্যানেজার অ্যাপ। জিন্স, কার্ডিগান, শার্টের মতো ক্যাটেগরি অনুযায়ী স্টক, খুচরা, পাইকারি, অনলাইন ও অফলাইন বিক্রি, ক্রয়, সাপ্লায়ার, গ্রাহক, বাকি, উইথড্র, মাসওয়ারি রিপোর্ট, Google Sheets সিঙ্ক, খরচ, ক্ষতি, ইনভেস্ট ও লাভের হিসাব। মালিক ও কর্মচারীর আলাদা পিন। মেরুন ও সোনালি রঙের POS ও ইনভেন্টরি অ্যাপ।">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet">
 <style>
@@ -88,7 +88,7 @@ const LOGO="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAcFBQYFBAcGB
 const K='thrifenna_v1';
 let D=null;try{D=JSON.parse(localStorage.getItem(K))}catch(e){}
 if(!D)D={cats:['জিন্স','কার্ডিগান','শার্ট','থ্রি-পিস','হেনা'].map((n,i)=>({id:'c'+i,name:n})),prods:[],sales:[],ents:[],pins:{o:'1234',s:'0000'}};
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(D))}catch(e){}};
+const persist=()=>{try{localStorage.setItem(K,JSON.stringify(D))}catch(e){}};
 const S={ch:'offline',en:'',role:null,lr:'o',tab:'home',cart:[],st:'retail',per:'today',cf:'all',sheet:'',arm:'',f:{},bk:false};
 const isO=()=>S.role==='o';
 const $=s=>document.querySelector(s);
@@ -114,6 +114,31 @@ const sold=p=>sum(D.sales,s=>sum(s.items.filter(i=>i.pid===p.id),i=>i.qty)),boug
 const custStat=n=>{const L=D.sales.filter(s=>s.cust===n);return{k:L.length,tot:sum(L,s=>s.total),due:sum(L,s=>s.total-s.paid)}};
 D.custs=D.custs||[];D.purch=D.purch||[];D.emps=D.emps||[{id:'e0',name:'কর্মচারী',pin:D.pins.s}];
 D.prods.forEach(p=>{if(p.open===undefined)p.open=p.qty+sold(p)-bought(p)});
+let SY=null;try{SY=JSON.parse(localStorage.getItem('thrifenna_sync'))}catch(e){}
+let ver=0,busy=false,dirty=false,tmr=null,snap={};
+const COLS=['cats','prods','sales','ents','purch','custs','emps'];
+const hs=(c,r)=>JSON.stringify(c==='prods'?{...r,qty:0,u:0}:{...r,u:0});
+function snapAll(){snap={};COLS.forEach(c=>D[c].forEach(r=>snap[r.id]=hs(c,r)))}
+function stampAll(){const now=Date.now(),cur={};D.del=D.del||{};
+COLS.forEach(c=>D[c].forEach(r=>{const h=hs(c,r);cur[r.id]=1;if(snap[r.id]!==h){r.u=now;snap[r.id]=h}}));
+Object.keys(snap).forEach(id=>{if(!cur[id]){D.del[id]=now;delete snap[id]}})}
+function save(){stampAll();persist();sched()}
+function sched(){dirty=true;if(!SY)return;clearTimeout(tmr);tmr=setTimeout(sync,1200)}
+const syT=()=>({ok:'🟢 সিঙ্ক হয়েছে',w:'⏳ সিঙ্ক হচ্ছে…',bad:'🔴 সিঙ্ক হয়নি'})[S.sy]||'';
+function setSy(x){S.sy=x;const e=$('#sy');if(e)e.textContent=syT()}
+async function api(b){const r=await fetch(SY.u,{method:'POST',body:JSON.stringify({k:SY.k,...b})});return r.json()}
+function merge(R){D.del={...(R.del||{}),...(D.del||{})};
+COLS.forEach(c=>{const m={};[...(R[c]||[]),...D[c]].forEach(r=>{const o=m[r.id];if(!o||(r.u||0)>=(o.u||0))m[r.id]=r});D[c]=Object.values(m).filter(r=>!D.del[r.id])});
+if(R.pins&&(R.pins.u||0)>(D.pins.u||0))D.pins=R.pins;
+D.prods.forEach(p=>p.qty=Math.max(0,p.open+bought(p)-sold(p)));snapAll()}
+async function sync(){if(!SY||busy)return;busy=true;setSy('w');
+try{for(let n=0;n<4;n++){stampAll();persist();const r=await api({a:'push',v:ver,d:JSON.stringify(D)});
+if(r.err==='key'){toast('গোপন কি মেলেনি');setSy('bad');busy=false;return}
+if(r.ok){ver=r.v;dirty=false;setSy('ok');busy=false;return}
+if(r.conflict){ver=r.v;if(r.d)merge(JSON.parse(r.d));persist()}}setSy('bad')}catch(e){setSy('bad')}busy=false}
+async function pull(){if(!SY||busy)return;try{const r=await api({a:'pull'});if(r.ok&&r.d&&r.v!==ver){merge(JSON.parse(r.d));ver=r.v;persist();rs();if(dirty)sync()}setSy('ok')}catch(e){setSy('bad')}}
+const rs=()=>{const a=document.activeElement;if(S.sheet||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))return;render()};
+snapAll();
 function toast(m){const t=document.createElement('div');t.className='tst';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),1800)}
 function sheet(t,b){S.sheet=`<div class="bd" data-a="close"></div><div class="sh"><div class="gr"></div><h3 style="margin-top:4px">${t}</h3>${b}</div>`}
 const catCard=(c,on)=>`<div class="cat ${on?'on':''}" data-a="cf" data-i="${c.id}"><span>${E(c.name)}</span><b>${bn(sum(D.prods.filter(p=>p.cat===c.id),p=>p.qty))} <small>পিস</small></b></div>`;
@@ -122,7 +147,7 @@ function vLogin(){return `<div class="lg"><img src="${LOGO}" alt="Thrifenna"><h1
 <div class="seg"><button class="${S.lr==='o'?'on':''}" data-a="lr" data-i="o">মালিক</button><button class="${S.lr==='s'?'on':''}" data-a="lr" data-i="s">কর্মচারী</button></div>
 ${S.lr==='s'?`<select class="in" id="eid">${D.emps.map(m=>`<option value="${m.id}">${E(m.name)}</option>`).join('')}</select>`:''}<input class="in pin" id="pin" type="password" inputmode="numeric" placeholder="পিন">
 <button class="btn" data-a="login">প্রবেশ করুন</button>
-<small>প্রথমবারের পিন: মালিক ১২৩৪, কর্মচারী ০০০০। সেটিং থেকে বদলে নিন।</small></div>`}
+<button class="mini" data-a="syc" style="margin-top:12px">${SY?'🟢 সিঙ্ক চালু':'🔗 সিঙ্ক কোড বসান'}</button><small>প্রথমবারের পিন: মালিক ১২৩৪, কর্মচারী ০০০০। সেটিং থেকে বদলে নিন।</small></div>`}
 
 function vHome(){const c=calc('today'),low=D.prods.filter(p=>p.qty<=(p.low??3));
 return `<h2 class="hi">আজকের সারসংক্ষেপ</h2><div class="stats">
@@ -165,7 +190,7 @@ const sg=`<div class="seg">${[['today','আজ'],['month','এই মাস'],['
 <h3>বিক্রির তালিকা</h3>${saleRows(c.s,true)}`}
 
 function vSet(){return `<h3>পিন বদলান</h3><label>মালিকের পিন</label><input class="in" id="po" inputmode="numeric" placeholder="নতুন পিন (কমপক্ষে ৪ সংখ্যা)"><button class="btn" data-a="svpin">মালিকের পিন সেভ করুন</button><h3>কর্মচারী</h3>${D.emps.map(m=>`<div class="row"><div><b>${E(m.name)}</b><small>পিন: ${E(m.pin)}</small></div><button class="mini dl" data-a="de2" data-i="${m.id}">${armT('em'+m.id)}</button></div>`).join('')}<button class="btn sm" data-a="ne">＋ নতুন কর্মচারী</button>
-<h3>ব্যাকআপ</h3><p style="font-size:13px;color:var(--mute);margin:0">হিসাব এই ডিভাইসের ব্রাউজারেই জমা থাকে। অন্য ফোন বা পিসিতে নিতে ব্যাকআপ কপি করে সেখানে পেস্ট করুন।</p>
+<h3>Google Sheets সিঙ্ক</h3>${SY?`<p style="font-size:13px;color:var(--mute);margin:0">সিঙ্ক চালু আছে। কর্মচারীর ফোনের লগইন পেজে "সিঙ্ক কোড বসান" চেপে নিচের কোডটা পেস্ট করতে হবে।</p><label>সিঙ্ক কোড</label><textarea class="in" readonly onclick="this.select()">${E(SY.k+'|'+SY.u)}</textarea><div class="ac"><button class="btn sm" data-a="syn">এখনই সিঙ্ক করুন</button><button class="mini dl" data-a="syo">সিঙ্ক বন্ধ করুন</button></div>`:`<label>Web App URL</label><input class="in" id="syu" placeholder="https://script.google.com/macros/s/.../exec"><label>গোপন কি (স্ক্রিপ্টে যা লিখেছেন)</label><input class="in" id="syk"><button class="btn" data-a="sys">সিঙ্ক চালু করুন</button>`}<h3>ব্যাকআপ</h3><p style="font-size:13px;color:var(--mute);margin:0">হিসাব এই ডিভাইসের ব্রাউজারেই জমা থাকে। অন্য ফোন বা পিসিতে নিতে ব্যাকআপ কপি করে সেখানে পেস্ট করুন।</p>
 <button class="btn sm gold" style="margin-top:8px" data-a="bk">ব্যাকআপ দেখান</button>${S.bk?`<textarea class="in" readonly onclick="this.select()">${E(JSON.stringify(D))}</textarea>`:''}
 <label style="display:block;margin-top:12px">ব্যাকআপ রিস্টোর (এখানে পেস্ট করুন)</label><textarea class="in" id="imp"></textarea><button class="btn sm" data-a="imp">রিস্টোর করুন</button>`}
 
@@ -183,7 +208,7 @@ if(!S.role){A.innerHTML=vLogin();return}
 const tabs=[['home','🏠','হোম'],['sell','🛍️','বিক্রি'],['stock','📦','স্টক'],['cust','👥','গ্রাহক'],...(isO()?[['buy','🧾','ক্রয়'],['books','📒','হিসাব'],['set','⚙️','সেটিং']]:[])];
 const V={home:vHome,sell:vSell,stock:vStock,cust:vCust,buy:vBuy,books:vBooks,set:vSet}[S.tab]();
 A.innerHTML=`<nav>${tabs.map(t=>`<button class="${S.tab===t[0]?'on':''}" data-a="tab" data-i="${t[0]}"><span>${t[1]}</span>${t[2]}</button>`).join('')}</nav>
-<div class="main"><header class="top"><div class="brand"><img src="${LOGO}" alt=""><div><b>Thrifenna</b><small>BUSINESS MANAGER</small></div></div><div class="who">${isO()?'মালিক':'কর্মচারী'}<button class="ghost" data-a="logout">বের হন</button></div></header><main class="fade">${V}</main></div>${S.sheet}`}
+<div class="main"><header class="top"><div class="brand"><img src="${LOGO}" alt=""><div><b>Thrifenna</b><small>BUSINESS MANAGER</small></div></div><div class="who">${SY?`<small id="sy" style="display:block;font-size:11px">${syT()}</small>`:''}${isO()?'মালিক':'কর্মচারী'}<button class="ghost" data-a="logout">বের হন</button></div></header><main class="fade">${V}</main></div>${S.sheet}`}
 
 function act(a,i){switch(a){
 case 'lr':S.lr=i;break;
@@ -215,7 +240,7 @@ case 'de':if(S.arm==='de'+i){D.ents=D.ents.filter(x=>x.id!==i);S.arm='';save()}e
 case 'ds':if(S.arm==='ds'+i){const x=D.sales.find(s=>s.id===i);x.items.forEach(t=>{const p=prod(t.pid);if(p)p.qty+=t.qty});D.sales=D.sales.filter(s=>s.id!==i);S.arm='';save()}else S.arm='ds'+i;break;
 case 'pay':{const x=D.sales.find(s=>s.id===i);S.f.pid=i;sheet('বাকি আদায়','<label>বাকি আছে '+tk(x.total-x.paid)+'। কত পেলেন?</label><input class="in" id="pa" type="number" inputmode="decimal"><button class="btn" data-a="svpay">সেভ করুন</button>');break}
 case 'svpay':{const x=D.sales.find(s=>s.id===S.f.pid),m=+v('pa');if(!(m>0))return toast('টাকা লিখুন');x.paid=Math.min(x.total,x.paid+m);save();S.sheet='';break}
-case 'svpin':{const o=fa(v('po')),s=fa(v('ps'));if(o){if(o.length<4)return toast('মালিকের পিন কমপক্ষে ৪ সংখ্যা');D.pins.o=o}if(s){if(s.length<4)return toast('কর্মচারীর পিন কমপক্ষে ৪ সংখ্যা');D.pins.s=s}save();toast('পিন সেভ হয়েছে');break}
+case 'svpin':{const o=fa(v('po')),s=fa(v('ps'));if(o){if(o.length<4)return toast('মালিকের পিন কমপক্ষে ৪ সংখ্যা');D.pins.o=o;D.pins.u=Date.now()}if(s){if(s.length<4)return toast('কর্মচারীর পিন কমপক্ষে ৪ সংখ্যা');D.pins.s=s}save();toast('পিন সেভ হয়েছে');break}
 case 'ch':S.ch=i;break;
 case 'stk':case 'nb':{const o=D.prods.map(p=>`<option value="${p.id}" ${p.id===i?'selected':''}>${E(p.name)}</option>`).join('');if(!o)return toast('আগে প্রডাক্ট যোগ করুন');
 sheet('নতুন ক্রয় (স্টকে মাল তোলা)',`<label>প্রডাক্ট</label><select class="in" id="bp">${o}</select><div class="ac"><div style="flex:1"><label>কত পিস</label><input class="in" id="bq" type="number" inputmode="numeric"></div><div style="flex:1"><label>পিস প্রতি কেনা দাম</label><input class="in" id="bc" type="number" inputmode="decimal"></div></div><label>সাপ্লায়ার</label><input class="in" id="bs" placeholder="যার কাছ থেকে কিনলেন"><label>এখন কত টাকা দিলেন? (ফাঁকা = পুরো)</label><input class="in" id="bd" type="number" inputmode="decimal"><label>তারিখ</label><input class="in" id="bt" type="date" value="${td()}"><button class="btn" data-a="svb">সেভ করুন</button>`);break}
@@ -232,13 +257,19 @@ case 'svcp':{const c=D.custs.find(x=>x.id===S.f.cid);let m=+v('cpa');if(!(m>0))r
 case 'ne':sheet('নতুন কর্মচারী','<label>নাম</label><input class="in" id="enm"><label>পিন (কমপক্ষে ৪ সংখ্যা)</label><input class="in" id="epn" inputmode="numeric"><button class="btn" data-a="sne">সেভ করুন</button>');break;
 case 'sne':{const n=v('enm').trim(),p=fa(v('epn'));if(!n||p.length<4)return toast('নাম ও ৪ সংখ্যার পিন দিন');D.emps.push({id:uid(),name:n,pin:p});save();S.sheet='';break}
 case 'de2':if(S.arm==='em'+i){if(D.emps.length<2){S.arm='';return toast('কমপক্ষে একজন কর্মচারী থাকতে হবে')}D.emps=D.emps.filter(m=>m.id!==i);S.arm='';save()}else S.arm='em'+i;break;
+case 'sys':{const u=v('syu').trim(),k=v('syk').trim();if(!u.startsWith('https://script.google.com/')||!k)return toast('URL ও গোপন কি দিন');SY={u,k};try{localStorage.setItem('thrifenna_sync',JSON.stringify(SY))}catch(e){}ver=0;sync().then(render);toast('সিঙ্ক চালু হচ্ছে…');break}
+case 'syo':SY=null;try{localStorage.removeItem('thrifenna_sync')}catch(e){}break;
+case 'syn':sync().then(render);break;
+case 'syc':sheet('সিঙ্ক কোড বসান','<p style="font-size:13px;color:var(--mute);margin:0">মালিকের সেটিং থেকে কোডটা কপি করে এখানে পেস্ট করুন।</p><textarea class="in" id="syc"></textarea><button class="btn" data-a="syc2">চালু করুন</button>');break;
+case 'syc2':{const c=v('syc').trim(),x=c.indexOf('|');if(x<1||!c.slice(x+1).startsWith('https://'))return toast('কোড ঠিক নয়');SY={k:c.slice(0,x),u:c.slice(x+1).trim()};try{localStorage.setItem('thrifenna_sync',JSON.stringify(SY))}catch(e){}ver=0;S.sheet='';sync().then(render);toast('সিঙ্ক হচ্ছে…');break}
 case 'bk':S.bk=true;break;
-case 'imp':try{const n=JSON.parse(v('imp'));if(!Array.isArray(n.cats)||!Array.isArray(n.prods))throw 0;D=n;save();toast('রিস্টোর হয়েছে')}catch(e){return toast('ব্যাকআপ সঠিক নয়')}break;
+case 'imp':try{const n=JSON.parse(v('imp'));if(!Array.isArray(n.cats)||!Array.isArray(n.prods))throw 0;D=n;D.custs=D.custs||[];D.purch=D.purch||[];D.emps=D.emps||[{id:'e0',name:'কর্মচারী',pin:D.pins.s}];save();toast('রিস্টোর হয়েছে')}catch(e){return toast('ব্যাকআপ সঠিক নয়')}break;
 }render()}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act(b.dataset.a,b.dataset.i)});
 document.addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;S.f[k]=e.target.value;if(k==='q')$('#plist').innerHTML=pList();if(k==='disc'||k==='paid')$('#sum').innerHTML=sumH()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='pin')act('login')});
 render();
+if(SY)sync().then(rs);setInterval(()=>{if(SY&&S.role)pull()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
 </script>
 </body>
 </html>
